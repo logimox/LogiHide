@@ -11,10 +11,11 @@ Flytta **LogiHide.app till `/Applications` (Program)** och starta den därifrån
 ## Användning
 
 - **Klicka** på indikatorn för batteri, nätverk, volym och ljudenheter.
+- **Hovra** över indikatorn för att visa dolda ikoner när det alternativet är aktiverat under **Allmänt**.
 - **Skiftklicka** för att visa eller dölja ikoner. Samma åtgärd finns i statuspanelen.
 - **Högerklicka** för menyhantering och inställningar. Innan behörigheterna är klara öppnas behörighetsfönstret.
 - Öppna **Menyfältslayout / Menu Bar Layout** för att välja vilka ikoner som ska döljas. holzBars separata Shelf, profiler, kortkommandon och automationsregler finns kvar.
-- **Systemstatus / System Status** i inställningarna styr indikatorns storlek, batteriprocent, färger, animeringar och öppning vid hovring.
+- **Systemstatus / System Status** i inställningarna styr indikatorns storlek, batteriprocent, färger och animeringar.
 - Alternativklick behåller holzBars åtgärd för den permanent dolda sektionen, när den är aktiverad.
 
 Indikatorn visar batterinivå på bärbara Macar och en adaptiv belastningsring på stationära. Panelen har nätverkshastighet, ljudreglage och val av ljudingång/utgång. Svenska och engelska stöds; vissa mindre använda statustexter faller tillbaka på engelska. Ytterligare språk följer med från projekten.

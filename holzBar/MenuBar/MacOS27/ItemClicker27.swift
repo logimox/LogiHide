@@ -47,6 +47,7 @@ enum ItemClicker27 {
 
         let concealer = appState.concealer27
         let shown = await concealer.showTemporarily(bundleID: bundleID)
+        defer { concealer.endTemporaryShow(bundleID: bundleID) }
         if shown {
             // A shown item is drawn 0.4–0.6 s after the change that allows it lands (measured).
             try? await Task.sleep(for: .milliseconds(600))
@@ -60,11 +61,17 @@ enum ItemClicker27 {
         if shown {
             drawn = await MenuBarItemProvider27.items().first { $0.windowID == item.windowID && $0.isOnScreen }
         }
-        if let drawn {
-            postClick(at: CGPoint(x: drawn.bounds.midX, y: drawn.bounds.midY), mouseButton: mouseButton)
+        let action = mouseButton == .right ? kAXShowMenuAction : kAXPressAction
+        let element = MenuBarItemProvider27.element(forWindowID: item.windowID)
+        let point = drawn.map { CGPoint(x: $0.bounds.midX, y: $0.bounds.midY) }
+        // A Shelf tile identifies the item directly. Prefer that to replaying the click
+        // at a position that can change as MenuBarAgent rearranges the bar.
+        if shelfDisplayID != nil, await appState.itemManager.pressItemThroughAccessibility(item, mouseButton: mouseButton) {
+            lastClick = "pressed Shelf item"
+        } else if let point, SystemItemClickBridge27.isVisibleMenuBarPoint(point, appState: appState) {
+            postClick(at: point, mouseButton: mouseButton)
             lastClick = "shown, clicked"
-        } else if let element = MenuBarItemProvider27.element(forWindowID: item.windowID) {
-            let action = mouseButton == .right ? kAXShowMenuAction : kAXPressAction
+        } else if shelfDisplayID == nil, let element {
             let result = await perform(action, on: element)
             if result == .success {
                 lastClick = shown ? "not drawn, pressed" : "not shown in time, pressed"
@@ -75,9 +82,9 @@ enum ItemClicker27 {
         } else {
             logger.error("\(item.logString, privacy: .private(mask: .hash)) is neither drawn nor reachable through Accessibility")
             reportFailure(shown ? "failed, not drawn and not reachable" : "failed, not shown and not reachable")
-            concealer.endTemporaryShow(bundleID: bundleID)
             return
         }
+        logger.notice("Item activation: \(lastClick, privacy: .public)")
 
         // A click returns at once, and a press blocks only while a menu is open. Keep the
         // application shown until the menu or panel that opened is gone.
@@ -94,7 +101,6 @@ enum ItemClicker27 {
         if delay > 0 {
             try? await Task.sleep(for: .seconds(delay))
         }
-        concealer.endTemporaryShow(bundleID: bundleID)
     }
 
     /// Makes the menu bar of the holzBar Shelf's display the active one, where it is not: a
@@ -104,7 +110,9 @@ enum ItemClicker27 {
         guard
             ItemClick27.needsMenuBarActivation(activeDisplayID: Bridging.getActiveMenuBarDisplayID(), shelfDisplayID: shelfDisplayID),
             let shelfDisplayID,
-            let point = appState.hidEventManager.lastEmptyMenuBarPoint(for: shelfDisplayID)
+            let point = appState.hidEventManager.lastEmptyMenuBarPoint(for: shelfDisplayID),
+            SystemItemClickBridge27.isVisibleMenuBarPoint(point, appState: appState),
+            !MenuBarBackends.current.isInsideItem(point: point, appState: appState)
         else {
             return
         }

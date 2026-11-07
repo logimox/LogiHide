@@ -256,6 +256,7 @@ struct GeneralSettingsPane: View {
             .annotation("Click inside an empty area of the menu bar to show hidden menu bar items.")
         Toggle("Show on hover", isOn: $settings.showOnHover)
             .annotation("Hover over an empty area of the menu bar to show hidden menu bar items.")
+        Toggle("Show hidden icons when hovering over LogiHide", isOn: $settings.showOnIconHover)
         Toggle("Show on scroll", isOn: $settings.showOnScroll)
             .annotation("Scroll or swipe in the menu bar to show hidden menu bar items.")
         revealAnimationCards

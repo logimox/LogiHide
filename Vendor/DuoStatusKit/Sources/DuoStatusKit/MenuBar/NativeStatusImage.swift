@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 enum NativeStatusImage {
-    static func render(store: SystemStatusStore, appearance: NSAppearance?) -> NSImage? {
+    static func render(store: SystemStatusStore, appearance: NSAppearance?, scale: CGFloat) -> NSImage? {
         let defaults = UserDefaults.standard
         let metrics = DuoGlyphMetrics.standard.scaled(by: MenuBarIconSize.storedScale())
         let batteryColors = defaults.bool(forKey: PreferenceKeys.batteryColorCoding)
@@ -19,6 +19,8 @@ enum NativeStatusImage {
             colorCodingEnabled: adaptiveColors
         ).color : nil
         let dark = appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let showsBatteryLabel = defaults.bool(forKey: PreferenceKeys.showBatteryPercentageInMenuBar)
+            && !adaptive && store.status.battery.percentage != nil
         let content = DuoGlyphView(
             status: store.status,
             presentation: store.priorityController.presentation,
@@ -27,13 +29,13 @@ enum NativeStatusImage {
             ringPresentation: ring,
             ringColorOverride: ringColor,
             batteryColorCodingEnabled: batteryColors,
-            showBatteryPercentage: defaults.bool(forKey: PreferenceKeys.showBatteryPercentageInMenuBar)
+            showBatteryPercentage: showsBatteryLabel
         )
         .offset(y: DuoGlyphMetrics.menuBarVerticalOffset)
-        .frame(width: metrics.statusItemWidth, height: 22)
+        .frame(width: metrics.menuBarWidth(showsBatteryPercentage: showsBatteryLabel), height: 22)
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: content)
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        renderer.scale = scale
         guard let image = renderer.nsImage else { return nil }
         image.isTemplate = !(batteryColors || (adaptive && adaptiveColors))
         return image

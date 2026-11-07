@@ -69,6 +69,7 @@ nonisolated enum MenuBarItemProvider27 {
         /// Every frame MenuBarAgent draws on each display whose bar is not active: there it
         /// draws the apps' items too, which have no Accessibility frames of their own.
         var lastDrawnFramesByDisplay = [CGDirectDisplayID: [CGRect]]()
+        var lastControlFramesByDisplay = [CGDirectDisplayID: [String: CGRect]]()
         /// The leftmost item drawn on each display, from the last read while that display's
         /// menu bar was active. Hover hit-testing needs it for the display that is not active,
         /// where Accessibility reports no frames at all.
@@ -106,10 +107,6 @@ nonisolated enum MenuBarItemProvider27 {
     private static func withState<R>(_ body: (inout State) -> R) -> R {
         state.withLockUnchecked(body)
     }
-
-    /// How far left of the clock's own left edge the other system items reach (measured on
-    /// macOS 27.0: 122 points on both displays — battery, Wi-Fi and Control Centre).
-    private static let systemItemsSpan: CGFloat = 130
 
     /// Returns the items on the active menu bar, ordered left to right.
     ///
@@ -188,12 +185,41 @@ nonisolated enum MenuBarItemProvider27 {
         withState { $0.lastSystemItemFrames }
     }
 
+    /// The drawn LogiHide button, whose AppKit window is only a placeholder.
+    static func visibleControlItemFrame(at point: CGPoint?) -> CGRect? {
+        var display = CGDirectDisplayID(0)
+        var matches: UInt32 = 0
+        if let point { CGGetDisplaysWithPoint(point, 1, &display, &matches) }
+        return withState { state in
+            if matches > 0,
+               let frame = state.lastControlFramesByDisplay[display]?[MenuBarItemTag.visibleControlItem.title] {
+                return frame
+            }
+            return state.lastItems?.first { $0.tag == .visibleControlItem && $0.isOnScreen }?.bounds
+        }
+    }
+
+    static func controlItemFrames(on display: CGDirectDisplayID?) -> [CGRect] {
+        let displayBounds = display.map { CGDisplayBounds($0) }
+        return withState { state in
+            let hosted = display.flatMap { state.lastControlFramesByDisplay[$0] } ?? [:]
+            let own = (state.lastItems ?? []).filter {
+                $0.isControlItem && $0.isOnScreen && (displayBounds?.intersects($0.bounds) ?? true)
+            }
+            return Array(hosted.values) + own.filter { hosted[$0.tag.title] == nil }.map(\.bounds)
+        }
+    }
+
     /// The Accessibility element of the system item drawn at the given point, from the last
     /// read. Control Centre opens from a press on it without lifting concealment.
     static func systemItem(at point: CGPoint) -> (element: AXUIElement, identifier: String)? {
         withState { state in
             state.entries.values
-                .first { $0.bundleID == menuBarAgentBundleID && $0.frame.insetBy(dx: -1, dy: -1).contains(point) }
+                .first {
+                    $0.bundleID == menuBarAgentBundleID
+                        && $0.identifier.hasPrefix("com.apple.menuextra.")
+                        && $0.frame.insetBy(dx: -1, dy: -1).contains(point)
+                }
                 .map { ($0.element, $0.identifier) }
         }
     }
@@ -378,7 +404,9 @@ nonisolated enum MenuBarItemProvider27 {
                 scanSchedule.recordItems(pid: pid)
             }
             for (index, child) in children.enumerated() {
-                if bundleID == menuBarAgentBundleID, string(child, kAXRoleAttribute) == kAXButtonRole {
+                if bundleID == menuBarAgentBundleID,
+                   string(child, kAXRoleAttribute) == kAXButtonRole,
+                   string(child, kAXIdentifierAttribute)?.isEmpty != false {
                     // The system overflow control ("<<" / ">>").
                     chevronFrame = frame(of: child)
                     continue
@@ -404,13 +432,12 @@ nonisolated enum MenuBarItemProvider27 {
                 ))
             }
             if bundleID == menuBarAgentBundleID {
-                // MenuBarAgent's window on the display whose bar is not active holds every item
-                // drawn there, not only the system ones, so taking them all made holzBar treat any
-                // click as a click on a system item and lift concealment for it. The system
-                // items are the rightmost group, and the clock is the widest of them: keep the
-                // items within the span they occupy (measured on macOS 27.0: 237 points from the
-                // leftmost of them to the clock's right edge).
+                // MenuBarAgent also exposes third-party buttons in these windows. Their
+                // proximity to the clock must not make the click bridge intercept them.
                 var framesByDisplay = [CGDirectDisplayID: [CGRect]]()
+                var systemFramesByDisplay = [CGDirectDisplayID: [CGRect]]()
+                var controlsByDisplay = [CGDirectDisplayID: [String: CGRect]]()
+                let controlIDs = Set(MenuBarItemTag.controlItems.map(\.title))
                 for window in elements(application, kAXWindowsAttribute) ?? [] {
                     for child in elements(window, kAXChildrenAttribute) ?? [] {
                         let hosted = elements(child, kAXChildrenAttribute)?.first ?? child
@@ -424,22 +451,29 @@ nonisolated enum MenuBarItemProvider27 {
                             continue
                         }
                         framesByDisplay[display, default: []].append(itemFrame)
+                        guard let id = string(hosted, kAXIdentifierAttribute) ?? string(child, kAXIdentifierAttribute) else {
+                            continue
+                        }
+                        if controlIDs.contains(id) {
+                            controlsByDisplay[display, default: [:]][id] = itemFrame
+                        }
+                        if id.hasPrefix("com.apple.menuextra.") {
+                            systemFramesByDisplay[display, default: []].append(itemFrame)
+                        }
                     }
-                }
-                let perDisplay = framesByDisplay.compactMapValues { frames -> [CGRect]? in
-                    guard let clock = frames.max(by: { $0.width < $1.width }), clock.width > 80 else {
-                        return nil
-                    }
-                    return frames.filter { $0.minX >= clock.minX - systemItemsSpan }
                 }
                 // Every frame on the displays whose bar is not active, for hit tests there.
                 let drawnByDisplay = framesByDisplay.filter { $0.key != activeDisplayID }
                 withState { state in
-                    state.lastSystemFramesByDisplay = perDisplay
+                    state.lastSystemFramesByDisplay = systemFramesByDisplay
                     state.lastDrawnFramesByDisplay = drawnByDisplay
+                    state.lastControlFramesByDisplay = controlsByDisplay
                 }
                 let systemFrames = rawItems
-                    .filter { $0.bundleID == menuBarAgentBundleID && (activeDisplayBounds?.intersects($0.frame) ?? true) }
+                    .filter {
+                        $0.bundleID == menuBarAgentBundleID && $0.identifier.hasPrefix("com.apple.menuextra.")
+                            && (activeDisplayBounds?.intersects($0.frame) ?? true)
+                    }
                     .map(\.frame)
                 withState { state in
                     state.lastSystemItemFrames = systemFrames
@@ -524,7 +558,10 @@ nonisolated enum MenuBarItemProvider27 {
             state.entries = newEntries
             state.lastOverflowButtonFrame = chevronFrame
             state.lastSystemItemFrames = newEntries.values
-                .filter { $0.bundleID == menuBarAgentBundleID && (activeDisplayBounds?.intersects($0.frame) ?? true) }
+                .filter {
+                    $0.bundleID == menuBarAgentBundleID && $0.identifier.hasPrefix("com.apple.menuextra.")
+                        && (activeDisplayBounds?.intersects($0.frame) ?? true)
+                }
                 .map(\.frame)
             if let activeDisplayID, let leftEdge {
                 state.lastLeftEdges[activeDisplayID] = leftEdge

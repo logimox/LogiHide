@@ -534,6 +534,10 @@ struct HolzBarShelfClickView: NSViewRepresentable {
             drag == nil
         }
 
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+            true
+        }
+
         init(
             toolTip: String,
             leftClickAction: @escaping () -> Void,

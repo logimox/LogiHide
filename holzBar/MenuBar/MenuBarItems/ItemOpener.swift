@@ -47,7 +47,7 @@ extension MenuBarItemManager {
             !appState.settings.advanced.openHiddenItemsInMenuBar,
             isHidden(item, appState: appState)
         {
-            if await pressWithoutShowing(item, mouseButton: mouseButton) {
+            if await pressItemThroughAccessibility(item, mouseButton: mouseButton) {
                 return
             }
             Logger.default.debug("A hidden item did not take the press, so it is shown")
@@ -79,7 +79,7 @@ extension MenuBarItemManager {
         return !Bridging.isWindowOnScreen(item.windowID)
     }
 
-    /// Presses a hidden item through Accessibility without showing it.
+    /// Presses an item through Accessibility without sending a coordinate click.
     ///
     /// The press runs off the main thread and every call to the app waits
     /// ``HiddenItemPress/timeout`` at most, so an app that hangs cannot block holzBar. A
@@ -87,7 +87,7 @@ extension MenuBarItemManager {
     /// as taken (``HiddenItemPress/isTaken(_:elapsed:timeout:)``).
     ///
     /// - Returns: Whether the app took the press.
-    private func pressWithoutShowing(_ item: MenuBarItem, mouseButton: CGMouseButton) async -> Bool {
+    func pressItemThroughAccessibility(_ item: MenuBarItem, mouseButton: CGMouseButton) async -> Bool {
         let action = mouseButton == .right ? kAXShowMenuAction : kAXPressAction
         let knownElement: AXUIElement? = if #available(macOS 27.0, *) {
             MenuBarItemProvider27.element(forWindowID: item.windowID)

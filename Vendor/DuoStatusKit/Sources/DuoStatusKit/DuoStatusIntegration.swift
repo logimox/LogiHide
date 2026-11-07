@@ -18,6 +18,7 @@ public final class DuoStatusIntegration {
 
     public init(
         statusItem: NSStatusItem,
+        drawnFrame: (() -> CGRect?)? = nil,
         openSettings: @escaping () -> Void,
         openLayout: @escaping () -> Void,
         toggleHiddenItems: @escaping () -> Void,
@@ -29,6 +30,7 @@ public final class DuoStatusIntegration {
         controller = MenuBarController(
             statusStore: store,
             statusItem: statusItem,
+            drawnFrame: drawnFrame,
             actions: DuoStatusActions(
                 openSettings: openSettings,
                 openLayout: openLayout,
@@ -71,7 +73,6 @@ public final class DuoStatusIntegration {
             PreferenceKeys.animationsEnabled: true,
             PreferenceKeys.menuBarIconScale: MenuBarIconSize.defaultScale,
             PreferenceKeys.batteryColorCoding: false,
-            PreferenceKeys.openOnHover: false,
             PreferenceKeys.showBatteryPercentageInMenuBar: false
         ])
     }
@@ -80,5 +81,5 @@ public final class DuoStatusIntegration {
 public struct DuoStatusSettings: View {
     public init() {}
 
-    public var body: some View { SettingsView() }
+    public var body: some View { SettingsView(showsPopoverHoverSetting: false) }
 }

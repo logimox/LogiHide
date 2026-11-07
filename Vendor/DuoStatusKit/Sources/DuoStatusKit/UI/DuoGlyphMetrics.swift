@@ -15,6 +15,7 @@ struct DuoGlyphMetrics: Equatable {
 
     static let canvasSize: CGFloat = 32
     static let menuBarVerticalOffset: CGFloat = 1
+    static let batteryLabelWidth: CGFloat = 34
     // Ring stroke / outer ring diameter, measured from Apple's iPhone Duo product photography.
     static let referenceArcStrokeRatio: CGFloat = 0.076378
     private static let priorArcStrokeRatio: CGFloat = 2.8 / 26.5
@@ -41,6 +42,10 @@ struct DuoGlyphMetrics: Equatable {
     var arcEndDegrees: Double { 450 - arcGap / 2 }
     var statusItemWidth: CGFloat {
         max(MenuBarIconSize.minimumStatusItemWidth, overallSize + statusItemHorizontalPadding)
+    }
+
+    func menuBarWidth(showsBatteryPercentage: Bool) -> CGFloat {
+        ceil(statusItemWidth) + (showsBatteryPercentage ? Self.batteryLabelWidth : 0)
     }
 
     func sized(_ size: CGFloat) -> DuoGlyphMetrics {

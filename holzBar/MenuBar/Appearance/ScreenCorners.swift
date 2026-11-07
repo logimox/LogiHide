@@ -92,11 +92,12 @@ final class ScreenCorners {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
-        panel.contentView = CornerView(corner: corner)
+        panel.contentView = CornerView(corner: corner, size: size)
         panel.orderFrontRegardless()
         return panel
     }
@@ -105,9 +106,10 @@ final class ScreenCorners {
     private final class CornerView: NSView {
         private let corner: Corner
 
-        init(corner: Corner) {
+        init(corner: Corner, size: CGSize) {
             self.corner = corner
-            super.init(frame: .zero)
+            super.init(frame: CGRect(origin: .zero, size: size))
+            clipsToBounds = true
         }
 
         @available(*, unavailable)

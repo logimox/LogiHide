@@ -2,6 +2,8 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
+    var showsPopoverHoverSetting = true
+
     @AppStorage(PreferenceKeys.showBatteryPercentage) private var showBatteryPercentage = true
     @AppStorage(PreferenceKeys.animationsEnabled) private var animationsEnabled = true
     @AppStorage(PreferenceKeys.menuBarIconScale) private var menuBarIconScale = MenuBarIconSize.defaultScale
@@ -56,16 +58,16 @@ struct SettingsView: View {
                 }
             }
 
-            Section(localized("General")) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(localized("Open on Hover"), isOn: $openOnHover)
-                        .toggleStyle(.switch)
-                    Text(localized("Open DuoBar when the pointer moves over the menu bar icon."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if showsPopoverHoverSetting {
+                Section(localized("General")) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(localized("Open on Hover"), isOn: $openOnHover)
+                            .toggleStyle(.switch)
+                        Text(localized("Open DuoBar when the pointer moves over the menu bar icon."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-
-
             }
 
             if showsBatteryRingSettings {

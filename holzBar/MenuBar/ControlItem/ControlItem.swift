@@ -254,8 +254,20 @@ final class ControlItem {
     func prepareSystemStatus(with appState: AppState) {
         self.appState = appState
         if identifier == .visible, duoStatus == nil {
+            let drawnFrame: (() -> CGRect?)?
+            if #available(macOS 27.0, *) {
+                drawnFrame = {
+                    guard let frame = MenuBarItemProvider27.visibleControlItemFrame(at: MouseHelpers.locationCoreGraphics),
+                          let primaryScreen = NSScreen.screens.first else { return nil }
+                    return CGRect(x: frame.minX, y: primaryScreen.frame.maxY - frame.maxY,
+                                  width: frame.width, height: frame.height)
+                }
+            } else {
+                drawnFrame = nil
+            }
             duoStatus = DuoStatusIntegration(
                 statusItem: statusItem,
+                drawnFrame: drawnFrame,
                 openSettings: { [weak appState] in
                     guard let appState else { return }
                     guard !appState.openPermissionsWindowIfNeeded() else { return }
@@ -724,8 +736,7 @@ final class ControlItem {
         positionCountBadge()
     }
 
-    /// Places the count badge at the bottom trailing corner of the drawn icon, overlapping it
-    /// and kept inside the button; the capture dot keeps the top trailing corner.
+    /// Puts the count below the glyph, clear of the battery number and capture dot.
     private func positionCountBadge() {
         guard let countBadgeView, let button = statusItem.button else {
             return
@@ -733,7 +744,11 @@ final class ControlItem {
         let imageRect = button.cell?.imageRect(forBounds: button.bounds) ?? button.bounds
         let width = countBadgeView.frame.width
         let height = CountBadgeView.height
-        let x = max(min(imageRect.maxX - width + 2, button.bounds.maxX - width), button.bounds.minX)
+        let x = if duoStatus != nil {
+            button.bounds.minX + 1
+        } else {
+            max(min(imageRect.maxX - width + 2, button.bounds.maxX - width), button.bounds.minX)
+        }
         let y = if button.isFlipped {
             min(imageRect.maxY - height + 1, button.bounds.maxY - height)
         } else {

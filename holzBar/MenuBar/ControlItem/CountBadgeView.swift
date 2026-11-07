@@ -13,13 +13,13 @@ import AppKit
 /// resolve for the view's appearance each time it draws.
 final class CountBadgeView: NSView {
     /// The capsule's height, in points.
-    static let height: CGFloat = 11
+    static let height: CGFloat = 12
 
     /// The space left and right of the number, in points.
     static let horizontalPadding: CGFloat = 3
 
     /// The number's font: monospaced digits, so the width does not jitter as the count changes.
-    private static let font = NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold)
+    private static let font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .bold)
 
     /// The text on the badge.
     var text = "" {

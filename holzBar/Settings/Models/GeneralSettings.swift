@@ -222,6 +222,15 @@ final class GeneralSettings {
         }
     }
 
+    /// Shows hidden items when the pointer rests on the LogiHide indicator.
+    var showOnIconHover = false {
+        didSet {
+            Defaults.set(showOnIconHover, forKey: .showOnIconHover)
+        }
+    }
+
+    var revealsOnHover: Bool { showOnHover || showOnIconHover }
+
     /// A Boolean value that indicates whether the hidden section
     /// should be shown or hidden when the user scrolls in the
     /// menu bar.
@@ -296,6 +305,7 @@ final class GeneralSettings {
         Defaults.ifPresent(key: .useShelf, assign: &useShelf)
         Defaults.ifPresent(key: .showOnClick, assign: &showOnClick)
         Defaults.ifPresent(key: .showOnHover, assign: &showOnHover)
+        Defaults.ifPresent(key: .showOnIconHover, assign: &showOnIconHover)
         Defaults.ifPresent(key: .showOnScroll, assign: &showOnScroll)
         Defaults.ifPresent(key: .itemSpacingOffset) { (value: Double) in
             itemSpacingOffset = Defaults.Key.itemSpacingOffset.clamped(value, fallback: itemSpacingOffset)

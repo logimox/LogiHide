@@ -125816,6 +125816,16 @@
         }
       }
     },
+    "Show hidden icons when hovering over LogiHide" : {
+      "localizations" : {
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visa dolda ikoner vid hovring över LogiHide"
+          }
+        }
+      }
+    },
     "LogiHide: click for system status, Shift-click to show or hide icons, right-click for the menu." : {
       "localizations" : {
         "sv" : {

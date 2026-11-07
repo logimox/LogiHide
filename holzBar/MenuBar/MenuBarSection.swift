@@ -58,6 +58,9 @@ final class MenuBarSection {
     /// is outside of the menu bar.
     private var rehideMonitor: EventMonitor?
 
+    /// Whether leaving the bar should undo a reveal initiated by hovering.
+    private(set) var isShownOnHover = false
+
     /// A Boolean value that indicates whether the holzBar Shelf should be used.
     private var useShelf: Bool {
         appState?.settings.general.usesShelf ?? false
@@ -155,14 +158,14 @@ final class MenuBarSection {
     ///
     /// - Parameter bypassingLock: Whether the user's lock for the hidden items is not asked:
     ///   for the safety rules and the items the user chose, which show by themselves.
-    func show(bypassingLock: Bool = false) {
+    func show(bypassingLock: Bool = false, onHover: Bool = false) {
         guard let menuBarManager else {
             return
         }
 
         if !bypassingLock, let lock = appState?.hiddenItemsLock, lock.requiresAuthentication {
             lock.authenticate { [weak self] in
-                self?.show(bypassingLock: true)
+                self?.show(bypassingLock: true, onHover: onHover)
             }
             return
         }
@@ -172,6 +175,7 @@ final class MenuBarSection {
         // change does briefly, leaves the hidden section's timer running.
         if name != .alwaysHidden {
             menuBarManager.temporaryShowTask?.cancel()
+            menuBarManager.section(withName: .hidden)?.isShownOnHover = onHover
         }
 
         guard isHidden else {
@@ -201,9 +205,9 @@ final class MenuBarSection {
                 Task {
                     let shown = switch name {
                     case .visible, .hidden:
-                        await menuBarManager.shelfPanel.show(section: .hidden, on: screen)
+                        await menuBarManager.shelfPanel.show(section: .hidden, on: screen, onHover: onHover)
                     case .alwaysHidden:
-                        await menuBarManager.shelfPanel.show(section: .alwaysHidden, on: screen)
+                        await menuBarManager.shelfPanel.show(section: .alwaysHidden, on: screen, onHover: onHover)
                     }
                     // A show cut short by a close leaves the section hidden, and its
                     // rehide checks would keep running with nothing left to hide.
@@ -253,6 +257,7 @@ final class MenuBarSection {
         // its timer keeps running.
         if name != .alwaysHidden {
             menuBarManager.temporaryShowTask?.cancel()
+            menuBarManager.section(withName: .hidden)?.isShownOnHover = false
         }
         menuBarManager.shelfPanel.close() // Make sure the holzBar Shelf is always closed.
         menuBarManager.showOnHoverAllowed = true

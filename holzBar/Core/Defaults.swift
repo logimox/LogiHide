@@ -192,6 +192,8 @@ nonisolated extension Defaults {
         case shelfDragsTiles = "ShelfDragsTiles"
         case showOnClick = "ShowOnClick"
         case showOnHover = "ShowOnHover"
+        // Reuses the preference previously exposed by the embedded status panel.
+        case showOnIconHover = "duoBar.openOnHover"
         case showOnScroll = "ShowOnScroll"
         case autoRehide = "AutoRehide"
         case rehideStrategy = "RehideStrategy"
@@ -430,6 +432,7 @@ nonisolated extension Defaults.Key {
             .shelfDragsTiles,
             .showOnClick,
             .showOnHover,
+            .showOnIconHover,
             .showOnScroll,
             .autoRehide,
             .holzBarIconShowsCaptureDot,

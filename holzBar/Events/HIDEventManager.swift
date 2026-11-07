@@ -89,6 +89,12 @@ final class HIDEventManager {
         if appState.usage.isEnabled, let location = MouseHelpers.locationCoreGraphics {
             appState.usage.recordMenuBarClick(atCoreGraphicsPoint: location)
         }
+        let shelf = appState.menuBarManager.shelfPanel
+        if shelf.isVisible,
+           event.window === shelf || MouseHelpers.locationAppKit.map(shelf.frame.contains) == true {
+            cancelHoverAction()
+            return event
+        }
         switch event.type {
         case .leftMouseDown:
             handleShowOnClick(appState: appState, screen: screen, clickTime: clickTime)
@@ -189,7 +195,7 @@ final class HIDEventManager {
         let usesShelfEverywhere = general.useShelf && NSScreen.screens.allSatisfy { general.shelfDisplays.includes($0) }
         return InputMonitors.Settings(
             showOnClick: general.showOnClick,
-            showOnHover: general.showOnHover,
+            showOnHover: general.revealsOnHover,
             showOnScroll: general.showOnScroll,
             autoRehide: general.autoRehide,
             rehidesSmartly: rehidesSmartly,
@@ -560,38 +566,38 @@ extension HIDEventManager {
 
     // MARK: Handle Show On Hover
 
-    private func handleShowOnHover(appState: AppState, screen: NSScreen) {
-        // Make sure the "ShowOnHover" feature is enabled.
-        //
-        // `showOnHoverAllowed` is deliberately *not* checked here. It is cleared
-        // when the user clicks in the menu bar, so that hovering does not
-        // immediately undo a deliberate click, and it is restored only inside
-        // `MenuBarSection.hide()`. Checking it here disabled the hide-on-leave
-        // branch below as well — and that branch is what calls `hide()`. The flag
-        // therefore latched off the only mechanism that could clear it, leaving
-        // the holzBar Shelf on screen indefinitely: on whatever display it was opened
-        // on, while the user worked on another one. It is checked in the reveal
-        // branch instead, where it belongs.
-        guard appState.settings.general.showOnHover else {
-            return
-        }
+    private func isHoverRevealTarget(appState: AppState, screen: NSScreen, isOverIcon: Bool) -> Bool {
+        let settings = appState.settings.general
+        if isOverIcon { return settings.showOnIconHover }
+        return settings.showOnHover && isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen)
+    }
 
-        // Only continue if we have a hidden section (we should).
-        guard let hiddenSection = appState.menuBarManager.section(withName: .hidden) else {
+    private func handleShowOnHover(appState: AppState, screen: NSScreen) {
+        let manager = appState.menuBarManager
+        guard appState.settings.general.revealsOnHover,
+              let hiddenSection = manager.section(withName: .hidden) else {
+            cancelHoverAction()
             return
         }
 
         let delay = appState.settings.advanced.showOnHoverDelay
+        let isOverIcon = isMouseInsideHolzBarIcon(appState: appState)
+        let isInsideBar = isOverIcon || isMouseInsideMenuBar(appState: appState, screen: screen)
+        if hiddenSection.isHidden, !isInsideBar {
+            // A click on the bar pauses hover for this visit. The next entry can reveal again.
+            manager.showOnHoverAllowed = true
+        }
 
         if hiddenSection.isHidden {
             guard
                 appState.menuBarManager.showOnHoverAllowed,
                 appState.menuBarManager.allowsReveal(.hover),
-                isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen)
+                isHoverRevealTarget(appState: appState, screen: screen, isOverIcon: isOverIcon)
             else {
+                cancelHoverAction()
                 return
             }
-            if let location = MouseHelpers.locationCoreGraphics {
+            if !isOverIcon, let location = MouseHelpers.locationCoreGraphics {
                 lastEmptyMenuBarPoints[screen.displayID] = location
             }
             // A show already waiting keeps its timing, counted from the first move.
@@ -605,17 +611,22 @@ extension HIDEventManager {
                     return
                 }
                 hoverSchedule.finish(generation)
-                // Make sure the mouse is still inside.
-                guard isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen) else {
+                let isOverIcon = isMouseInsideHolzBarIcon(appState: appState)
+                guard hiddenSection.isHidden, manager.showOnHoverAllowed,
+                      manager.allowsReveal(.hover),
+                      let currentScreen = bestScreen(appState: appState),
+                      isHoverRevealTarget(appState: appState, screen: currentScreen, isOverIcon: isOverIcon) else {
                     return
                 }
-                hiddenSection.show()
+                hiddenSection.show(onHover: true)
             }
         } else {
             guard
-                !isMouseInsideMenuBar(appState: appState, screen: screen),
+                hiddenSection.isShownOnHover,
+                !isInsideBar,
                 !isMouseInsideShelf(appState: appState)
             else {
+                cancelHoverAction()
                 return
             }
             // A hide already waiting keeps its timing, counted from the first move.
@@ -631,7 +642,10 @@ extension HIDEventManager {
                 hoverSchedule.finish(generation)
                 // Make sure the mouse is still outside.
                 guard
-                    !isMouseInsideMenuBar(appState: appState, screen: screen),
+                    hiddenSection.isShownOnHover,
+                    let currentScreen = bestScreen(appState: appState),
+                    !isMouseInsideHolzBarIcon(appState: appState),
+                    !isMouseInsideMenuBar(appState: appState, screen: currentScreen),
                     !isMouseInsideShelf(appState: appState)
                 else {
                     return
@@ -645,7 +659,7 @@ extension HIDEventManager {
 
     private func handlePreventShowOnHover(with event: NSEvent, appState: AppState, screen: NSScreen) {
         guard
-            appState.settings.general.showOnHover,
+            appState.settings.general.revealsOnHover,
             !appState.settings.general.usesShelf
         else {
             return
@@ -680,6 +694,7 @@ extension HIDEventManager {
         // Mouse is inside the menu bar, outside an item or application
         // menu, so it must be inside an empty menu bar space.
         appState.menuBarManager.showOnHoverAllowed = false
+        cancelHoverAction()
     }
 
     // MARK: Handle Show On Scroll

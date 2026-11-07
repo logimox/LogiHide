@@ -25,6 +25,9 @@ final class HolzBarShelfPanel: NSPanel {
     /// does not move it to the mouse pointer or the holzBar icon.
     private var anchor: HolzBarShelfPlacement.Anchor?
 
+    /// Where the pointer entered the menu bar before opening the Shelf by hovering.
+    private var hoverOrigin: CGPoint?
+
     /// Whether the panel hangs from the menu bar or floats below it, as the setting was when
     /// it opened: a change made while it is open takes effect the next time it opens.
     private var style = HolzBarShelfStyle.attached
@@ -118,7 +121,8 @@ final class HolzBarShelfPanel: NSPanel {
             },
         ]
 
-        if let controlItem = appState?.menuBarManager.controlItem(withName: .hidden) {
+        if MenuBarBackends.current.iconWindowShowsMenuBar,
+           let controlItem = appState?.menuBarManager.controlItem(withName: .hidden) {
             // Use the hidden control item's frame to determine if the menu bar
             // is hidden. Hide the panel if so.
             controlItemObserver = ObservationLoop.observe {
@@ -175,6 +179,11 @@ final class HolzBarShelfPanel: NSPanel {
         case .screenEdge:
             return .screenEdge
         case .holzBarIcon:
+            if #available(macOS 27.0, *),
+               let frame = MenuBarItemProvider27.visibleControlItemFrame(at: MouseHelpers.locationCoreGraphics),
+               CGDisplayBounds(screen.displayID).contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                return .horizontal(frame.midX)
+            }
             guard
                 let controlItem = appState.itemManager.itemCache.managedItems.first(matching: .visibleControlItem),
                 // Bridging API is more reliable than controlItem.frame in some
@@ -198,7 +207,8 @@ final class HolzBarShelfPanel: NSPanel {
             screen: .init(
                 frame: .init(screen.frame),
                 visibleFrame: .init(screen.visibleFrame),
-                menuBarHeight: screen.getMenuBarHeight() ?? 0
+                menuBarHeight: screen.getMenuBarHeight()
+                    ?? max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
             ),
             insets: style == .floating ? HolzBarShelfPlacement.floatingInsets : .zero
         )
@@ -211,7 +221,7 @@ final class HolzBarShelfPanel: NSPanel {
     /// - Returns: Whether the panel was shown, which it is not when it was closed
     ///   or shown again while the caches updated.
     @discardableResult
-    func show(section: MenuBarSection.Name, on screen: NSScreen) async -> Bool {
+    func show(section: MenuBarSection.Name, on screen: NSScreen, onHover: Bool = false) async -> Bool {
         let requestedAt = ContinuousClock.now
         guard let appState else {
             return false
@@ -219,6 +229,7 @@ final class HolzBarShelfPanel: NSPanel {
 
         showGeneration += 1
         let generation = showGeneration
+        hoverOrigin = onHover ? MouseHelpers.locationAppKit : nil
 
         // IMPORTANT: We must set the navigation state and current section
         // before updating the caches.
@@ -374,6 +385,17 @@ final class HolzBarShelfPanel: NSPanel {
         close()
     }
 
+    /// The padded Shelf and the gap the pointer crosses on its way down from the bar.
+    func keepsHoverReveal(at point: CGPoint) -> Bool {
+        guard isVisible else { return false }
+        let target = frame.insetBy(dx: -15, dy: -15)
+        if target.contains(point) { return true }
+        guard let hoverOrigin, hoverOrigin.y >= frame.maxY else { return false }
+        return point.y >= frame.maxY && point.y <= hoverOrigin.y
+            && point.x >= min(hoverOrigin.x - 15, target.minX)
+            && point.x <= max(hoverOrigin.x + 15, target.maxX)
+    }
+
     override func close() {
         super.close()
         transparency.stop()
@@ -381,6 +403,7 @@ final class HolzBarShelfPanel: NSPanel {
         contentView = nil
         currentSection = nil
         anchor = nil
+        hoverOrigin = nil
         acceptsKeyboard = false
         listsAlwaysHidden = false
         appState?.navigationState.isShelfPresented = false

@@ -24,6 +24,7 @@ final class PopoverPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
+        setAccessibilitySubrole(.dialog)
         self.contentViewController = contentViewController
     }
 
@@ -38,11 +39,17 @@ final class PopoverPanel: NSPanel {
 
     /// Sizes the panel and places it centered under the status item,
     /// clamped to the visible area of the screen.
-    func present(below button: NSStatusBarButton, size: NSSize) {
-        guard let buttonWindow = button.window else { return }
+    func present(below button: NSStatusBarButton, drawnFrame: CGRect?, screen: NSScreen?, size: NSSize) {
+        let buttonFrame: CGRect
+        if let drawnFrame {
+            buttonFrame = drawnFrame
+        } else if let buttonWindow = button.window {
+            buttonFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        } else {
+            return
+        }
         setContentSize(size)
-        let buttonFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let visible = (buttonWindow.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let visible = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
         var x = buttonFrame.midX - size.width / 2
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         let y = buttonFrame.minY - size.height - 6

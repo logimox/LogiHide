@@ -104,6 +104,7 @@ extension HIDEventManager {
         guard
             isMouseInsideMenuBar(appState: appState, screen: screen),
             !isMouseInsideApplicationMenu(appState: appState, screen: screen),
+            !isMouseInsideHolzBarIcon(appState: appState),
             !isMouseInsideMenuBarItem(appState: appState, screen: screen),
             !isMouseInsideNotch(appState: appState, screen: screen),
             !isMouseInsideNotchHub(appState: appState)
@@ -185,11 +186,7 @@ extension HIDEventManager {
         guard let mouseLocation = MouseHelpers.locationAppKit else {
             return false
         }
-        let panel = appState.menuBarManager.shelfPanel
-        // Pad the frame to be more forgiving if the user accidentally
-        // moves their mouse outside of the holzBar Shelf.
-        let paddedFrame = panel.frame.insetBy(dx: -15, dy: -15)
-        return paddedFrame.contains(mouseLocation)
+        return appState.menuBarManager.shelfPanel.keepsHoverReveal(at: mouseLocation)
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within the Notch hub's
@@ -209,6 +206,10 @@ extension HIDEventManager {
     /// A Boolean value that indicates whether the mouse pointer is within
     /// the bounds of the holzBar icon.
     func isMouseInsideHolzBarIcon(appState: AppState) -> Bool {
+        if #available(macOS 27.0, *) {
+            guard let point = MouseHelpers.locationCoreGraphics else { return false }
+            return MenuBarItemProvider27.visibleControlItemFrame(at: point)?.contains(point) == true
+        }
         guard
             let visibleSection = appState.menuBarManager.section(withName: .visible),
             let holzBarIconFrame = visibleSection.controlItem.frame,

@@ -9,6 +9,7 @@ final class MenuBarController: NSObject {
     private let statusItem: NSStatusItem
     private let ownsStatusItem: Bool
     private let actions: DuoStatusActions?
+    private let drawnFrame: (() -> CGRect?)?
     private var panel: PopoverPanel?
     private var hostingController: NSHostingController<StatusPopoverView>?
     private var isClosing = false
@@ -18,22 +19,31 @@ final class MenuBarController: NSObject {
     private var hostingView: PassthroughHostingView<DuoStatusView>?
     private var popoverTrackingView: HoverTrackingContainerView?
     private var lengthAnimationTimer: Timer?
+    private var hostedStatusItemLength: CGFloat?
     private var pendingHoverClose: DispatchWorkItem?
     private var hoverCloseGeneration: UInt = 0
     private var defaultsObserver: NSObjectProtocol?
     private var applicationResignObserver: NSObjectProtocol?
     private var globalOutsideClickMonitor: Any?
-    private var hoverInteraction = HoverPopoverInteraction(
-        isEnabled: UserDefaults.standard.bool(forKey: PreferenceKeys.openOnHover)
-    )
+    private var hoverInteraction: HoverPopoverInteraction
     private var isInvalidated = false
     private var usesNativeImage = false
     private var nativeImageObservations = Set<AnyCancellable>()
 
-    init(statusStore: SystemStatusStore, statusItem existingItem: NSStatusItem? = nil, actions: DuoStatusActions? = nil) {
+    init(
+        statusStore: SystemStatusStore,
+        statusItem existingItem: NSStatusItem? = nil,
+        drawnFrame: (() -> CGRect?)? = nil,
+        actions: DuoStatusActions? = nil
+    ) {
         ownsStatusItem = existingItem == nil
         self.actions = actions
+        self.drawnFrame = drawnFrame
         self.statusStore = statusStore
+        // LogiHide uses hovering over its button to reveal hidden items.
+        hoverInteraction = HoverPopoverInteraction(
+            isEnabled: existingItem == nil && UserDefaults.standard.bool(forKey: PreferenceKeys.openOnHover)
+        )
         statusItem = existingItem ?? NSStatusBar.system.statusItem(
             withLength: MenuBarIconSize.statusItemWidth(for: MenuBarIconSize.storedScale())
         )
@@ -41,7 +51,7 @@ final class MenuBarController: NSObject {
         super.init()
         configureStatusItem()
         configurePopover()
-        observeHoverPreference()
+        if ownsStatusItem { observeHoverPreference() }
         observeApplicationActivity()
         observeNativeImageInputs()
     }
@@ -54,9 +64,12 @@ final class MenuBarController: NSObject {
         usesNativeImage = required
         hostingView?.isHidden = required
         if required {
+            lengthAnimationTimer?.invalidate()
+            lengthAnimationTimer = nil
             refreshNativeImage()
         } else {
             statusItem.button?.image = nil
+            if changed, let hostedStatusItemLength { statusItem.length = hostedStatusItemLength }
         }
         return changed
     }
@@ -85,10 +98,26 @@ final class MenuBarController: NSObject {
     private func refreshNativeImage() {
         guard usesNativeImage, !isInvalidated,
               let button = statusItem.button,
-              let image = NativeStatusImage.render(store: statusStore, appearance: button.effectiveAppearance)
+              let image = NativeStatusImage.render(
+                  store: statusStore,
+                  appearance: button.effectiveAppearance,
+                  scale: statusItemScreen?.backingScaleFactor ?? 2
+              )
         else { return }
         button.image = image
         statusItem.length = image.size.width
+    }
+
+    private var statusItemScreen: NSScreen? {
+        if let frame = drawnFrame?() {
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            return NSScreen.screens.first { $0.frame.contains(center) }
+        }
+        return statusItem.button?.window?.screen
+    }
+
+    private var isPointerOverDrawnItem: Bool {
+        statusItem.isVisible && drawnFrame?()?.contains(NSEvent.mouseLocation) == true
     }
 
     private func configureStatusItem() {
@@ -109,11 +138,8 @@ final class MenuBarController: NSObject {
         }
         let hostingView = PassthroughHostingView(rootView: rootView)
         hostingView.onHoverChanged = { [weak self] isInside in
-            guard let self else { return }
-            let commands = isInside
-                ? self.hoverInteraction.statusItemEntered()
-                : self.hoverInteraction.statusItemExited()
-            self.perform(commands)
+            guard let self, self.drawnFrame?() == nil else { return }
+            self.updateStatusItemHover(isInside)
         }
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(hostingView)
@@ -178,7 +204,7 @@ final class MenuBarController: NSObject {
         closeWorkItem?.cancel()
         closeWorkItem = nil
         isClosing = false
-        panel.present(below: button, size: size)
+        panel.present(below: button, drawnFrame: drawnFrame?(), screen: statusItemScreen, size: size)
         // Give SwiftUI one frame to draw the hidden state, then animate in.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
             PopoverPresentationState.shared.show()
@@ -218,7 +244,8 @@ final class MenuBarController: NSObject {
             matching: Self.outsideClickMask
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.handleOutsideClick()
+                guard let self, !self.isPointerOverDrawnItem else { return }
+                self.handleOutsideClick()
             }
         }
     }
@@ -311,6 +338,11 @@ final class MenuBarController: NSObject {
         }
     }
 
+    private func updateStatusItemHover(_ isInside: Bool) {
+        guard hoverInteraction.isPointerOverStatusItem != isInside else { return }
+        perform(isInside ? hoverInteraction.statusItemEntered() : hoverInteraction.statusItemExited())
+    }
+
     private func observeApplicationActivity() {
         applicationResignObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
@@ -342,6 +374,8 @@ final class MenuBarController: NSObject {
         let targetLength = requestedLength.isFinite && requestedLength > 1
             ? requestedLength
             : MenuBarIconSize.statusItemWidth(for: MenuBarIconSize.storedScale())
+        hostedStatusItemLength = targetLength
+        guard !usesNativeImage else { return }
         lengthAnimationTimer?.invalidate()
 
         guard UserDefaults.standard.bool(forKey: PreferenceKeys.animationsEnabled) else {
@@ -356,7 +390,7 @@ final class MenuBarController: NSObject {
 
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             Task { @MainActor in
-                guard let self else {
+                guard let self, !self.usesNativeImage, !self.isInvalidated else {
                     timer.invalidate()
                     return
                 }
@@ -454,7 +488,7 @@ extension MenuBarController {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isPanelVisible, !self.isInvalidated else { return }
             // A click on the status item is handled by its own action.
-            guard !self.hoverInteraction.isPointerOverStatusItem else { return }
+            guard !self.hoverInteraction.isPointerOverStatusItem, !self.isPointerOverDrawnItem else { return }
             guard NSApp.isActive,
                   self.panel?.isKeyWindow != true,
                   !self.popoverHasAttachedWindows else { return }

@@ -72,9 +72,6 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
         panelMemory.forget()
     }
 
-    /// Marks the clicks holzBar replays, so the tap lets them through.
-    private static let replayedClickMarker: Int64 = 0x1CE_27_C1C
-
     /// Times the steps of a bridged click, which happen on both opening and closing a panel.
     private static let bridgeLogger = Logger(category: "ClickBridge27")
 
@@ -83,7 +80,7 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
         guard let appState else {
             return event
         }
-        guard event.getIntegerValueField(.eventSourceUserData) != Self.replayedClickMarker else {
+        guard event.getIntegerValueField(.eventSourceUserData) != HIDEventManager.menuBarActivationMarker else {
             return event
         }
         if event.type == .rightMouseDown || event.type == .otherMouseDown {
@@ -102,6 +99,12 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
             heldBackReleaseUntil = nil
             return nil
         }
+        let shelf = appState.menuBarManager.shelfPanel
+        if shelf.isVisible, shelf.frame.contains(event.unflippedLocation) {
+            heldBackReleaseUntil = nil
+            panelMemory.forget()
+            return event
+        }
         let concealer = appState.concealer27
         // The frames of the display the click landed on, so the clock of the display whose bar
         // is not active is recognised as well.
@@ -114,7 +117,7 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
         // The overflow button ("»") ignores clicks while concealed like the clock (Thaw #1195).
         let systemFrames = (framesOnDisplay.isEmpty ? MenuBarItemProvider27.systemItemFrames() : framesOnDisplay)
             + [MenuBarItemProvider27.overflowButtonFrame()].compactMap { $0 }
-        let ownFrames = Self.ownControlItemFrames(appState: appState)
+        let ownFrames = MenuBarItemProvider27.controlItemFrames(on: clickedDisplay)
         let isInZone = ClockBridgeZone27.shouldBridge(
             click: event.location,
             systemItemFrames: systemFrames,
@@ -270,12 +273,6 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
         ))
     }
 
-    /// The frames of holzBar's own control items, whose clicks are holzBar's own.
-    private static func ownControlItemFrames(appState: AppState) -> [CGRect] {
-        [MenuBarSection.Name.visible, .hidden, .alwaysHidden]
-            .compactMap { appState.menuBarManager.controlItem(withName: $0)?.frame }
-    }
-
     /// How long concealment stays lifted around a replayed click.
     ///
     /// MenuBarAgent needs the lift to act on the click at all, and every millisecond of it is
@@ -398,6 +395,15 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
         return CGRect(x: displayBounds.minX, y: displayBounds.minY, width: displayBounds.width, height: height)
     }
 
+    /// Shelf clicks must land in a visible menu bar, even when the system auto-hides it.
+    static func isVisibleMenuBarPoint(_ point: CGPoint, appState: AppState) -> Bool {
+        guard let screen = NSScreen.screens.first(where: { CGDisplayBounds($0.displayID).contains(point) }) else {
+            return false
+        }
+        let requiresVisibleWindow = appState.activeSpace.isFullscreen || appState.menuBarManager.isMenuBarHiddenBySystem
+        return visibleMenuBarRect(on: screen.displayID, isFullscreenSpace: requiresVisibleWindow)?.contains(point) == true
+    }
+
     // MARK: Opened from the holzBar Shelf
 
     /// The hidden system items that a click on a Shelf tile is opening now.
@@ -442,9 +448,12 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
 
         _ = await MenuBarItemProvider27.items()
         let baseline = windowNumbers()
-        if shown, let frame = MenuBarItemProvider27.systemItemFrame(identifier: identifier) {
+        let point = MenuBarItemProvider27.systemItemFrame(identifier: identifier).map {
+            CGPoint(x: $0.midX, y: $0.midY)
+        }
+        if shown, let point, isVisibleMenuBarPoint(point, appState: appState) {
             let original = CGEvent(source: nil)?.location
-            replayClick(at: CGPoint(x: frame.midX, y: frame.midY))
+            replayClick(at: point)
             if let original {
                 _ = CGWarpMouseCursorPosition(original)
             }
@@ -484,7 +493,7 @@ final class SystemItemClickBridge27: SystemItemClickBridge {
             ) else {
                 continue
             }
-            event.setIntegerValueField(.eventSourceUserData, value: replayedClickMarker)
+            event.setIntegerValueField(.eventSourceUserData, value: HIDEventManager.menuBarActivationMarker)
             event.post(tap: .cghidEventTap)
         }
     }

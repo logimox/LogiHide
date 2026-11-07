@@ -44,7 +44,11 @@ struct DuoStatusView: View {
     }
 
     private var targetWidth: CGFloat {
-        metrics.statusItemWidth
+        metrics.menuBarWidth(showsBatteryPercentage: showsBatteryLabel)
+    }
+
+    private var showsBatteryLabel: Bool {
+        showBatteryPercentageInMenuBar && !usesAdaptiveRing && statusStore.status.battery.percentage != nil
     }
 
     private var animation: Animation? {
@@ -75,7 +79,7 @@ struct DuoStatusView: View {
             usesCustomRingTransition: usesAdaptiveRing,
             ringColorOverride: adaptiveRingColor,
             batteryColorCodingEnabled: batteryColorCoding,
-            showBatteryPercentage: showBatteryPercentageInMenuBar
+            showBatteryPercentage: showsBatteryLabel
         )
         .offset(y: DuoGlyphMetrics.menuBarVerticalOffset)
         .frame(width: targetWidth, height: 22)

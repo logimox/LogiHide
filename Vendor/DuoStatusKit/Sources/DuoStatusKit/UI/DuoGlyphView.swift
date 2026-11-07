@@ -26,7 +26,8 @@ struct DuoGlyphView: View {
     var ringTransitionAnimation: Animation?
     var usesCustomRingTransition = false
     var ringColorOverride: Color?
-    var batteryColorCodingEnabled = false; var showBatteryPercentage = false
+    var batteryColorCodingEnabled = false
+    var showBatteryPercentage = false
     var chargingBoltProgressOverride: CGFloat?
     var chargingTrackProgressOverride: CGFloat?
     var chargingColorMixOverride: CGFloat?
@@ -60,7 +61,10 @@ struct DuoGlyphView: View {
         self.chargingGapProgressOverride = chargingGapProgressOverride
         self.status = status
         self.presentation = presentation
-        self.metrics = metrics
+        var displayMetrics = metrics
+        // Keep the measured Duo geometry, with a slightly heavier stroke at menu bar size.
+        displayMetrics.ringLineWidth *= 1.2
+        self.metrics = displayMetrics
         self.animationsEnabled = animationsEnabled
         self.ringPresentation = ringPresentation
         self.centerStateOverride = centerStateOverride
@@ -100,6 +104,20 @@ struct DuoGlyphView: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
+            glyph.frame(width: metrics.menuBarWidth(showsBatteryPercentage: false))
+            if showBatteryPercentage, let percentage = status.battery.percentage {
+                Text(verbatim: "\(percentage)%")
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .fixedSize()
+                    .frame(width: DuoGlyphMetrics.batteryLabelWidth, alignment: .leading)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var glyph: some View {
         ZStack {
             Group {
                 if glyphState.ringPresentation.mode == .adaptive {
@@ -148,11 +166,10 @@ struct DuoGlyphView: View {
                         }
                         .mask {
                             DuoChargingGapMask(
-                                progress: showBatteryPercentage ? 0 : (chargingGapProgressOverride ?? chargingGapProgress),
+                                progress: chargingGapProgressOverride ?? chargingGapProgress,
                                 size: chargingBoltSize,
                                 offset: chargingBoltOffset,
-                                dilation: metrics.ringDiameter * BatteryChargingAnimationProfile.boltGapDilationRatio,
-                                numberGapVisible: showBatteryPercentage && glyphState.ringPresentation.mode != .adaptive && status.battery.percentage != nil
+                                dilation: metrics.ringDiameter * BatteryChargingAnimationProfile.boltGapDilationRatio
                             )
                             // The arc frame spans only the path diameter, but the centered
                             // stroke extends half a stroke width beyond it on every side.
@@ -160,15 +177,13 @@ struct DuoGlyphView: View {
                             .padding(-metrics.arcLineWidth)
                         }
 
-                        if !showBatteryPercentage {
-                            DuoChargingBolt(
-                                progress: chargingBoltProgressOverride ?? chargingBoltProgress,
-                                size: chargingBoltSize,
-                                offset: chargingBoltOffset,
-                                color: .primary,
-                                opacity: chargingBoltOpacity
-                            )
-                        }
+                        DuoChargingBolt(
+                            progress: chargingBoltProgressOverride ?? chargingBoltProgress,
+                            size: chargingBoltSize,
+                            offset: chargingBoltOffset,
+                            color: .primary,
+                            opacity: chargingBoltOpacity
+                        )
                     }
                     .frame(width: DuoGlyphMetrics.canvasSize, height: DuoGlyphMetrics.canvasSize)
                     .transition(.opacity)
@@ -196,19 +211,10 @@ struct DuoGlyphView: View {
                 animationsEnabled: motionAllowed
             )
 
-            if showBatteryPercentage,
-               glyphState.ringPresentation.mode != .adaptive,
-               let pct = status.battery.percentage {
-                Text(verbatim: "\(pct)")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .offset(y: -11)
-            }
         }
         .frame(width: DuoGlyphMetrics.canvasSize, height: DuoGlyphMetrics.canvasSize)
         .scaleEffect(metrics.overallSize / DuoGlyphMetrics.canvasSize)
         .frame(width: metrics.overallSize, height: metrics.overallSize)
-        .accessibilityHidden(true)
         .task(id: glyphState.audioEventID) {
             $centerPulseScale.wrappedValue = 1
             guard glyphState.audioEventID != nil, motionAllowed else { return }
@@ -761,7 +767,7 @@ enum DuoWiFiReferenceGeometry {
     static let apexYRatio: CGFloat = 0.128157
     static let outerArcRadiusRatio: CGFloat = 0.268964
     static let middleArcRadiusRatio: CGFloat = 0.155314
-    static let strokeWidthRatio: CGFloat = 0.060540
+    static let strokeWidthRatio: CGFloat = 0.071
     static let arcHalfSpanDegrees: Double = 43.673
     static let coreRadiusRatio: CGFloat = 0.059620
     static let coreHalfAngleDegrees: Double = 59.232
@@ -976,9 +982,6 @@ private struct DuoChargingGapMask: View {
     let size: CGFloat
     let offset: CGSize
     let dilation: CGFloat
-    var numberGapVisible: Bool = false
-
-
     private static let sampleCount = 16
 
     var body: some View {
@@ -998,12 +1001,6 @@ private struct DuoChargingGapMask: View {
             .opacity(Double(progress))
             .blendMode(.destinationOut)
 
-            if numberGapVisible {
-                RoundedRectangle(cornerRadius: 3)
-                    .frame(width: 16, height: 7)
-                    .offset(y: -10.5)
-                    .blendMode(.destinationOut)
-            }
         }
         .compositingGroup()
     }
