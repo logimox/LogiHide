@@ -48,12 +48,22 @@ final class PopoverPanel: NSPanel {
         } else {
             return
         }
+        present(anchoredTo: buttonFrame, screen: screen, size: size)
+    }
+
+    /// External bars may be at either edge of a screen. Keep the panel on-screen.
+    func present(anchoredTo anchor: CGRect, screen: NSScreen?, size: NSSize) {
         setContentSize(size)
         let visible = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        var x = buttonFrame.midX - size.width / 2
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let y = buttonFrame.minY - size.height - 6
+        let x = max(visible.minX + 8, min(anchor.midX - size.width / 2, visible.maxX - size.width - 8))
+        let below = anchor.minY - size.height - 6
+        let above = anchor.maxY + 6
+        let preferred = below >= visible.minY + 8 ? below : above
+        let y = max(visible.minY + 8, min(preferred, visible.maxY - size.height - 8))
         setFrameOrigin(NSPoint(x: x, y: y))
+        // The native Control Center always draws its glass in the dark
+        // appearance; the variant decides whether to force it.
+        appearance = PopoverGlassVariant.current.forcedAppearance
         makeKeyAndOrderFront(nil)
     }
 }

@@ -204,6 +204,7 @@ final class MenuBarItemImageCache {
         // Whether the Shelf, the search panel or a group panel is shown.
         let isPanelShown: @MainActor @Sendable () -> Bool = {
             navigationState.isShelfPresented || navigationState.isSearchPresented || navigationState.isItemGroupPanelPresented
+                || appState.menuBarManager.controlItem(withName: .visible)?.isPresentedExternally == true
         }
         // Whether the Settings window shows the layout pane (frontmost or not).
         let isLayoutPaneShown: @MainActor @Sendable () -> Bool = {
@@ -663,7 +664,8 @@ final class MenuBarItemImageCache {
         let isSearchPresented = appState.navigationState.isSearchPresented
         let isGroupPanelPresented = appState.navigationState.isItemGroupPanelPresented
 
-        if !isShelfPresented && !isSearchPresented && !isGroupPanelPresented {
+        if !isShelfPresented && !isSearchPresented && !isGroupPanelPresented
+            && appState.menuBarManager.controlItem(withName: .visible)?.isPresentedExternally != true {
             guard
                 appState.navigationState.isAppFrontmost,
                 appState.navigationState.isSettingsPresented,
@@ -693,7 +695,8 @@ final class MenuBarItemImageCache {
 
         var sectionsNeedingDisplay = [MenuBarSection.Name]()
 
-        if isSettingsPresented || isSearchPresented {
+        if isSettingsPresented || isSearchPresented
+            || appState.menuBarManager.controlItem(withName: .visible)?.isPresentedExternally == true {
             sectionsNeedingDisplay = MenuBarSection.Name.allCases
         } else if
             isShelfPresented,

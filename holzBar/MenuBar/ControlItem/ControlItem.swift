@@ -141,6 +141,8 @@ final class ControlItem {
 
     /// The combined battery/network/audio indicator on the existing visible control item.
     @ObservationIgnored private var duoStatus: DuoStatusIntegration?
+    @ObservationIgnored private var omniWMBridge: OmniWMBridge?
+    private(set) var isPresentedExternally = false
 
     /// A Boolean value that indicates whether the divider's length is stepping now, so the
     /// items beside it are still on their way. Readers of item positions wait for the end
@@ -290,7 +292,16 @@ final class ControlItem {
                     appState.menuBarManager.section(withName: .hidden)?.toggle(isUserRequest: true)
                 }
             )
+            if let duoStatus {
+                omniWMBridge = OmniWMBridge(appState: appState, controlItem: self, status: duoStatus)
+            }
         }
+    }
+
+    func setPresentedExternally(_ presented: Bool) {
+        guard isPresentedExternally != presented else { return }
+        isPresentedExternally = presented
+        updateMenuBarPresence()
     }
 
     /// Configures the internal observers for the control item.
@@ -408,7 +419,7 @@ final class ControlItem {
         switch identifier {
         case .visible:
             // The icon also shows while it carries the capture dot.
-            if CaptureIndicator.showsHolzBarIcon(isIconEnabled: appState.settings.general.showHolzBarIcon, badge: captureBadge) {
+            if !isPresentedExternally, CaptureIndicator.showsHolzBarIcon(isIconEnabled: appState.settings.general.showHolzBarIcon, badge: captureBadge) {
                 addToMenuBar()
             } else {
                 removeFromMenuBar()
@@ -909,7 +920,7 @@ final class ControlItem {
 
     /// Adds the control item to the menu bar.
     private func addToMenuBar() {
-        guard !isAddedToMenuBar else {
+        guard !(identifier == .visible && isPresentedExternally), !isAddedToMenuBar else {
             return
         }
         statusItem.isVisible = true
@@ -1016,6 +1027,8 @@ final class ControlItem {
 
     /// The controller borrows this item's NSStatusItem, so it only removes its content.
     func invalidateSystemStatus() {
+        omniWMBridge?.invalidate()
+        omniWMBridge = nil
         duoStatus?.invalidate()
         duoStatus = nil
     }

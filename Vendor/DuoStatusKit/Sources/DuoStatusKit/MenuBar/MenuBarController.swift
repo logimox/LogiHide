@@ -28,6 +28,8 @@ final class MenuBarController: NSObject {
     private var hoverInteraction: HoverPopoverInteraction
     private var isInvalidated = false
     private var usesNativeImage = false
+    var externalImagesChanged: ((NSImage, NSImage) -> Void)?
+    private var externalAnchor: CGRect?
     private var nativeImageObservations = Set<AnyCancellable>()
 
     init(
@@ -90,12 +92,20 @@ final class MenuBarController: NSObject {
     }
 
     private func scheduleNativeImageRefresh() {
-        guard usesNativeImage, !isInvalidated else { return }
+        guard usesNativeImage || externalImagesChanged != nil, !isInvalidated else { return }
         // ObservableObject publishes before assigning the new reading.
         DispatchQueue.main.async { [weak self] in self?.refreshNativeImage() }
     }
 
+    func refreshExternalImages() { refreshNativeImage() }
+
     private func refreshNativeImage() {
+        guard !isInvalidated else { return }
+        if let externalImagesChanged,
+           let light = NativeStatusImage.render(store: statusStore, appearance: NSAppearance(named: .aqua), scale: 2),
+           let dark = NativeStatusImage.render(store: statusStore, appearance: NSAppearance(named: .darkAqua), scale: 2) {
+            externalImagesChanged(light, dark)
+        }
         guard usesNativeImage, !isInvalidated,
               let button = statusItem.button,
               let image = NativeStatusImage.render(
@@ -185,7 +195,14 @@ final class MenuBarController: NSObject {
         popoverTrackingView = trackingView
     }
 
+    func toggleExternalPopover(at anchor: CGRect) {
+        externalAnchor = anchor
+        if isPanelVisible { hoverInteraction.popoverShownExternally() }
+        perform(hoverInteraction.statusItemClicked())
+    }
+
     @objc func togglePopover() {
+        externalAnchor = nil
         // Never trust the state machine over what is actually on screen.
         if isPanelVisible {
             hoverInteraction.popoverShownExternally()
@@ -200,14 +217,27 @@ final class MenuBarController: NSObject {
         hostingController.view.layoutSubtreeIfNeeded()
         var size = hostingController.view.fittingSize
         if size.width < 1 || size.height < 1 { size = NSSize(width: 304, height: 352) }
-        PopoverPresentationState.shared.prepareToShow()
         closeWorkItem?.cancel()
         closeWorkItem = nil
         isClosing = false
-        panel.present(below: button, drawnFrame: drawnFrame?(), screen: statusItemScreen, size: size)
-        // Give SwiftUI one frame to draw the hidden state, then animate in.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-            PopoverPresentationState.shared.show()
+        // A panel that is still fading out keeps its current look and fades
+        // back in; a fresh open starts from the hidden (blurred, clear) state.
+        let reopeningDuringClose = panel.isVisible
+        if !reopeningDuringClose {
+            PopoverPresentationState.shared.prepareToShow()
+        }
+        if let externalAnchor {
+            let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: externalAnchor.midX, y: externalAnchor.midY)) }
+            panel.present(anchoredTo: externalAnchor, screen: screen, size: size)
+        } else {
+            panel.present(below: button, drawnFrame: drawnFrame?(), screen: statusItemScreen, size: size)
+        }
+        // One runloop turn later so SwiftUI has rendered the hidden state and
+        // the change below animates instead of snapping.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
+            Task { @MainActor in
+                PopoverPresentationState.shared.show()
+            }
         }
         installOutsideClickMonitors()
         statusStore.setPopoverActive(true)
@@ -415,6 +445,7 @@ final class MenuBarController: NSObject {
         guard !isInvalidated else { return }
         isInvalidated = true
         nativeImageObservations.removeAll()
+        externalImagesChanged = nil
         statusStore.setPopoverActive(false)
         removeOutsideClickMonitors()
         cancelHoverClose()
@@ -460,21 +491,24 @@ extension MenuBarController {
     /// Hides the panel and runs the cleanup the popover delegate used to do.
     func dismissPanel() {
         guard isPanelVisible else { return }
+        closeWorkItem?.cancel()
+        // Set before anything else so re-entrant close requests (for example
+        // from `perform` below) see the panel as already closing.
         isClosing = true
-        PopoverPresentationState.shared.hide()
         removeOutsideClickMonitors()
         statusStore.setPopoverActive(false)
         perform(hoverInteraction.popoverClosedExternally())
-        // Keep the window up until the fade-out has finished.
-        let work = DispatchWorkItem { [weak self] in
+        PopoverPresentationState.shared.hide()
+        let workItem = DispatchWorkItem { [weak self] in
             Task { @MainActor in
-                guard let self, self.isClosing else { return }
+                guard let self else { return }
                 self.isClosing = false
+                self.closeWorkItem = nil
                 self.panel?.orderOut(nil)
             }
         }
-        closeWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + PopoverMotion.closeDuration + 0.03, execute: work)
+        closeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + PopoverMotion.closeDuration, execute: workItem)
     }
 
     /// Stands in for `.transient`: closes when key moves to another window of

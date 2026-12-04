@@ -180,6 +180,7 @@ struct StatusPopoverView: View {
         Label(localized("Settings"), systemImage: "gearshape")
     }
 
+
     private func openSettingsFromApplicationMenu() {
         NSApp.activate(ignoringOtherApps: true)
         if let settingsItem = findSettingsMenuItem(in: NSApp.mainMenu), let action = settingsItem.action {
@@ -208,7 +209,14 @@ struct StatusPopoverView: View {
     }
 
     private func openNetworkSettings() {
-        _ = SystemSettingsOpener.open(SystemSettingsOpener.pane(for: statusStore.status.network))
+        // Mirrors Apple's own Wi-Fi icon (#17): holding Option while
+        // activating the row opens the general Network settings instead of
+        // the transport-specific pane.
+        if NSEvent.modifierFlags.contains(.option) {
+            _ = SystemSettingsOpener.open(.network)
+        } else {
+            _ = SystemSettingsOpener.open(SystemSettingsOpener.pane(for: statusStore.status.network))
+        }
         onClose()
     }
 
@@ -354,7 +362,7 @@ struct BatteryStatusRow: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 28, height: 28)
-                .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(.primary.opacity(0.12), in: Circle())
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8) {

@@ -67,6 +67,13 @@ final class Concealer27 {
 
     /// Applications shown for a moment, with the number of callers showing each.
     @ObservationIgnored private var temporarilyShown = [String: Int]()
+    @ObservationIgnored private var externalBarItems: Set<String> = []
+
+    func setExternalBarItems(_ items: Set<String>) {
+        guard externalBarItems != items else { return }
+        externalBarItems = items
+        update()
+    }
     /// Observers of the active space and the Settings pane.
     @ObservationIgnored private var observers = [ObservationLoop]()
 
@@ -353,7 +360,7 @@ final class Concealer27 {
         notchCoverBasis = sectionConcealed
         // Applications concealed for the notch join whatever the sections conceal.
         let target = NotchCover27.adding(
-            notchConcealed.subtracting(temporarilyShown.keys),
+            notchConcealed.union(externalBarItems).subtracting(temporarilyShown.keys),
             to: ConcealmentPlanner27.concealedSets(
                 layout: layout,
                 state: state,
@@ -490,6 +497,7 @@ final class Concealer27 {
         guard
             let appState,
             isConcealing,
+            appState.menuBarManager.controlItem(withName: .visible)?.isPresentedExternally != true,
             CaptureIndicator.showsHolzBarIcon(isIconEnabled: appState.settings.general.showHolzBarIcon, badge: appState.captureBadge27),
             !didReinsertIcon
         else {
@@ -519,7 +527,8 @@ final class Concealer27 {
     /// it back. Like ``checkOwnIcon()``, it puts the icon back at most once per change of
     /// concealment, so captures that start and stop again never make it loop.
     func checkOwnIconForCapture() async {
-        guard let appState, isConcealing, !didReinsertIcon else {
+        guard let appState, isConcealing, !didReinsertIcon,
+              appState.menuBarManager.controlItem(withName: .visible)?.isPresentedExternally != true else {
             return
         }
         await waitForPendingApplies()

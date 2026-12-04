@@ -46,6 +46,14 @@ public final class DuoStatusIntegration {
 
     public func togglePopover() { controller.togglePopover() }
 
+    /// Hosts the same native ring and panel in a separate bar process.
+    public func setExternalImagesHandler(_ handler: ((NSImage, NSImage) -> Void)?) {
+        controller.externalImagesChanged = handler
+        controller.refreshExternalImages()
+    }
+
+    public func togglePopover(at anchor: CGRect) { controller.toggleExternalPopover(at: anchor) }
+
     public func dismissPopover() { controller.dismissPanel() }
 
     @discardableResult

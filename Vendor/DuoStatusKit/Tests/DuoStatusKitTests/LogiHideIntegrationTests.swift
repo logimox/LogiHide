@@ -30,6 +30,31 @@ final class LogiHideIntegrationTests: XCTestCase {
         XCTAssertFalse(button.subviews.contains { $0 is NSHostingView<DuoStatusView> })
     }
 
+    @MainActor
+    func testExternalRingUsesNativeRendererWithoutTakingClickOwnership() throws {
+        _ = NSApplication.shared
+        let item = NSStatusBar.system.statusItem(withLength: 24)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        let owner = NSObject()
+        let button = try XCTUnwrap(item.button)
+        button.target = owner
+        let integration = DuoStatusIntegration(
+            statusItem: item, openSettings: {}, openLayout: {},
+            toggleHiddenItems: {}, startServices: false
+        )
+        defer { integration.invalidate() }
+        var exported: (NSImage, NSImage)?
+        integration.setExternalImagesHandler { exported = ($0, $1) }
+        let images = try XCTUnwrap(exported)
+        XCTAssertGreaterThan(images.0.size.width, 0)
+        XCTAssertEqual(images.0.size, images.1.size)
+        XCTAssertNotNil(images.0.tiffRepresentation)
+        XCTAssertNotNil(images.1.tiffRepresentation)
+        XCTAssertTrue(button.target === owner)
+        XCTAssertNil(button.image, "External rendering must not replace the owner's native button image")
+        integration.setExternalImagesHandler(nil)
+    }
+
     func testBundledSwedishHidingActionsAreTranslated() throws {
         let path = try XCTUnwrap(Bundle.module.path(forResource: "sv", ofType: "lproj"))
         let bundle = try XCTUnwrap(Bundle(path: path))
