@@ -1,6 +1,7 @@
 // LogiHide external bar provider. GPL-3.0; see the repository LICENSE.
 import AppKit
 import Darwin
+import ImageIO
 
 @MainActor
 final class Provider {
@@ -15,6 +16,7 @@ final class Provider {
     private var observers: [NSObjectProtocol] = []
     private var watch: DispatchSourceFileSystemObject?
     private var appExit: DispatchSourceProcess?
+    private var copiedImages: [String: (date: Date?, size: Int)] = [:]
 
     init() {
         widget = URL(fileURLWithPath: ProcessInfo.processInfo.environment["OMNIWM_WIDGET_DIR"]
@@ -129,11 +131,31 @@ final class Provider {
               name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "-._".unicodeScalars.contains($0) }),
               !name.contains("..") else { throw CocoaError(.fileReadInvalidFileName) }
         let source = directory.appendingPathComponent(name)
-        let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size > 0, size <= 1048576 else { throw CocoaError(.fileReadTooLarge) }
-        let data = try Data(contentsOf: source)
+        let metadata = try source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = metadata.fileSize ?? 0
+        guard size > 0, size <= 8 * 1048576 else { throw CocoaError(.fileReadTooLarge) }
         let target = widget.appendingPathComponent("assets").appendingPathComponent(name)
+        if let copied = copiedImages[name], copied.date == metadata.contentModificationDate,
+           copied.size == size, FileManager.default.fileExists(atPath: target.path) { return }
+        var data = try Data(contentsOf: source)
+        guard let decoder = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(decoder, 0, nil) as? [CFString: Any]
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+        // App icons are a fallback when a native status snapshot is unavailable.
+        // Their full-resolution representations can exceed the transport limit.
+        if width > 256 || height > 256 || data.count > 1048576 {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                          kCGImageSourceThumbnailMaxPixelSize: 128]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(decoder, 0, options as CFDictionary),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+            else { throw CocoaError(.fileReadCorruptFile) }
+            data = png
+        }
+        guard data.count <= 1048576 else { throw CocoaError(.fileReadTooLarge) }
         if (try? Data(contentsOf: target)) != data { try data.write(to: target, options: .atomic) }
+        copiedImages[name] = (metadata.contentModificationDate, size)
     }
 
     private func action(_ line: Data) {
